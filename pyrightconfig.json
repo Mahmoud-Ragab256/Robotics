@@ -1,5 +1,6 @@
 {
     "include": ["esp32_main", "esp32_cam"],
+    "extraPaths": ["typings"],
     "stubPath": ".micropython-stubs",
     "reportMissingModuleSource": "none",
     "reportMissingImports": "error"
