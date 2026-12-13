@@ -1,0 +1,4 @@
+{
+    "include": ["esp32_main", "esp32_cam"],
+    "stubPath": ".micropython-stubs"
+}
