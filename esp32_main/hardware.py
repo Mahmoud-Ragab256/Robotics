@@ -51,11 +51,10 @@ class Car:
             start = ticks_ms()
             while monitor and ms - ticks_diff(ticks_ms(), start) > 90:
                 pulse = self.ping()
-                if pulse <= 0:
-                    # Stop now and let cell() recheck before resuming.
+                if pulse <= c.SCAN_CM * 58:
+                    # Stop on a close object or a missing echo.
                     return max(0, ms - ticks_diff(ticks_ms(), start))
-                if pulse <= c.STOP_CM * 58:
-                    raise RuntimeError("TRAVEL_OBSTRUCTED")
+
             sleep_ms(max(0, ms - ticks_diff(ticks_ms(), start)))
         finally:
             self.stop()
@@ -76,40 +75,51 @@ class Car:
         self.trig.off()
         return time_pulse_us(self.echo, 1, 25000)
 
+    def sample(self):
+        readings = []
+        for _ in range(3):
+            us = self.ping()
+            if us > 0:
+                readings.append(us / 58)
+        if len(readings) < 2:
+            return None
+        readings.sort()
+        return readings[(len(readings) - 1) // 2]
+
     def distance(self):
-        while True:
-            readings = []
-            for _ in range(3):
-                us = self.ping()
-                if us > 0:
-                    readings.append(us / 58)
-            if len(readings) >= 2:
-                readings.sort()
-                return readings[(len(readings)-1)//2]
+        cm = self.sample()
+        while cm is None:
             self.stop()
             print("WAIT SONAR_NO_ECHO")
             sleep_ms(500)
+            cm = self.sample()
+        return cm
 
-    def scan(self, direction):
-        offset = (direction - self.heading) % 4
-        angle = {0: c.PAN_FRONT, 1: c.PAN_RIGHT, 3: c.PAN_LEFT}.get(offset)
-        if angle is None:
-            self.face(direction)
-            angle = c.PAN_FRONT
-        self.pan.angle(angle)
+    def scan_sides(self):
+        self.stop()
         try:
-            return self.distance()
+            self.pan.angle(c.PAN_RIGHT)
+            right = self.sample()
+            self.pan.angle(c.PAN_LEFT)
+            left = self.sample()
+            print("SIDES right/left", right, left)
+            return right, left
         finally:
-            if angle != c.PAN_FRONT:
-                self.pan.angle(c.PAN_FRONT)
+            self.pan.angle(c.PAN_FRONT)
 
-    def cell(self, direction):
+    def cell(self, direction, duration=c.CELL_MS):
         self.face(direction)
-        remaining = c.CELL_MS
+        remaining = duration
         while remaining:
-            needed = c.STOP_CM + (c.OPEN_CM - c.STOP_CM) * remaining / c.CELL_MS
-            if self.distance() < needed:
-                self.stop()
-                sleep_ms(500)
-                continue
-            remaining = self.drive(1, 1, remaining, monitor=True)
+            before = self.sample()
+            if before is None or before <= c.SCAN_CM:
+                return duration - remaining
+            unused = self.drive(1, 1, remaining, monitor=True)
+            if unused == 0:
+                after = self.sample()
+                if after is not None and abs(before - after) < 1.5:
+                    print("POSSIBLE_STALL")
+                    self.scan_sides()
+                return duration
+            remaining = unused
+        return duration
