@@ -1,1 +1,2 @@
 /.micropython-stubs/
+/esp32_cam/wifi_config.py
