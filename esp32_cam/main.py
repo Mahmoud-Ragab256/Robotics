@@ -102,7 +102,7 @@ def write_all(client, data):
         view = view[count:]
 
 
-def detect(cam, target):
+def detect(cam: Camera, target: str) -> bytes:
     votes = []
     try:
         cam.reconfigure(frame_size=FrameSize.QQVGA,
