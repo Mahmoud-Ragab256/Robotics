@@ -52,13 +52,15 @@ class Car:
             while monitor and ms - ticks_diff(ticks_ms(), start) > 90:
                 pulse = self.ping()
                 if pulse <= 0:
-                    raise RuntimeError("SONAR_NO_ECHO")
+                    # Stop now and let cell() recheck before resuming.
+                    return max(0, ms - ticks_diff(ticks_ms(), start))
                 if pulse <= c.STOP_CM * 58:
                     raise RuntimeError("TRAVEL_OBSTRUCTED")
             sleep_ms(max(0, ms - ticks_diff(ticks_ms(), start)))
         finally:
             self.stop()
         sleep_ms(80)
+        return 0
 
     def face(self, direction):
         turns = (direction - self.heading) % 4
@@ -75,15 +77,18 @@ class Car:
         return time_pulse_us(self.echo, 1, 25000)
 
     def distance(self):
-        readings = []
-        for _ in range(3):
-            us = self.ping()
-            if us > 0:
-                readings.append(us / 58)
-        if len(readings) < 2:
-            raise RuntimeError("SONAR_NO_ECHO")
-        readings.sort()
-        return readings[(len(readings)-1)//2]
+        while True:
+            readings = []
+            for _ in range(3):
+                us = self.ping()
+                if us > 0:
+                    readings.append(us / 58)
+            if len(readings) >= 2:
+                readings.sort()
+                return readings[(len(readings)-1)//2]
+            self.stop()
+            print("WAIT SONAR_NO_ECHO")
+            sleep_ms(500)
 
     def scan(self, direction):
         offset = (direction - self.heading) % 4
@@ -100,6 +105,11 @@ class Car:
 
     def cell(self, direction):
         self.face(direction)
-        if self.distance() <= c.STOP_CM:
-            raise RuntimeError("TRAVEL_OBSTRUCTED")
-        self.drive(1, 1, c.CELL_MS, monitor=True)
+        remaining = c.CELL_MS
+        while remaining:
+            needed = c.STOP_CM + (c.OPEN_CM - c.STOP_CM) * remaining / c.CELL_MS
+            if self.distance() < needed:
+                self.stop()
+                sleep_ms(500)
+                continue
+            remaining = self.drive(1, 1, remaining, monitor=True)
