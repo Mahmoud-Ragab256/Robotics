@@ -4,10 +4,11 @@ START = (0, 0)
 START_HEADING = 0  # north = increasing y
 TARGET = "crate"
 BAUD = 115200
-SPEED = 46000  # 16-bit duty
+SPEED_PERCENT = 45
+TURN_PERCENT = 40
 TURN_MS = 365
-CELL_MS = 820
-STEP_MS = 80
+CELL_MS = 700
+STEP_MS = 60  # Pickup approach and retreat
 OPEN_CM = 29
 STOP_CM = 7
 GRIP_CM = 11

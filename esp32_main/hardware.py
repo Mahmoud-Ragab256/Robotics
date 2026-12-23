@@ -1,5 +1,5 @@
 from machine import PWM, Pin, time_pulse_us
-from time import sleep_ms, sleep_us
+from time import sleep_ms, sleep_us, ticks_ms, ticks_diff
 import config as c
 
 
@@ -9,11 +9,11 @@ class Motor:
         self.a = Pin(a, Pin.OUT, value=0)
         self.b = Pin(b, Pin.OUT, value=0)
 
-    def set(self, sign):
+    def set(self, sign, duty):
         self.enable.duty_u16(0)
         self.a.value(sign > 0)
         self.b.value(sign < 0)
-        self.enable.duty_u16(c.SPEED if sign else 0)
+        self.enable.duty_u16(duty if sign else 0)
 
 
 class Servo:
@@ -28,25 +28,34 @@ class Servo:
 
 class Car:
     def __init__(self):
-        self.left = Motor(25, 26, 27)
-        self.right = Motor(33, 32, 23)
-        self.pan = Servo(18)
-        self.grip = Servo(19)
+        self.left = Motor(33, 32, 23)
+        self.right = Motor(25, 26, 27)
+        self.pan = Servo(19)
+        self.grip = Servo(18)
         self.trig = Pin(21, Pin.OUT, value=0)
-        self.echo = Pin(34, Pin.IN)
+        self.echo = Pin(35, Pin.IN)
         self.heading = c.START_HEADING
         self.pan.angle(c.PAN_FRONT)
         self.grip.angle(c.OPEN_ANGLE)
 
     def stop(self):
-        self.left.set(0)
-        self.right.set(0)
+        self.left.set(0, 0)
+        self.right.set(0, 0)
 
-    def drive(self, left, right, ms):
+    def drive(self, left, right, ms, monitor=False):
+        percent = c.TURN_PERCENT if left * right < 0 else c.SPEED_PERCENT
+        duty = percent * 65535 // 100
         try:
-            self.left.set(left)
-            self.right.set(right)
-            sleep_ms(ms)
+            self.left.set(left, duty)
+            self.right.set(right, duty)
+            start = ticks_ms()
+            while monitor and ms - ticks_diff(ticks_ms(), start) > 90:
+                pulse = self.ping()
+                if pulse <= 0:
+                    raise RuntimeError("SONAR_NO_ECHO")
+                if pulse <= c.STOP_CM * 58:
+                    raise RuntimeError("TRAVEL_OBSTRUCTED")
+            sleep_ms(max(0, ms - ticks_diff(ticks_ms(), start)))
         finally:
             self.stop()
         sleep_ms(80)
@@ -58,14 +67,17 @@ class Car:
             self.drive(sign, -sign, c.TURN_MS)
         self.heading = direction
 
+    def ping(self):
+        sleep_ms(62)
+        self.trig.on()
+        sleep_us(10)
+        self.trig.off()
+        return time_pulse_us(self.echo, 1, 25000)
+
     def distance(self):
         readings = []
         for _ in range(3):
-            sleep_ms(62)
-            self.trig.on()
-            sleep_us(10)
-            self.trig.off()
-            us = time_pulse_us(self.echo, 1, 25000)
+            us = self.ping()
             if us > 0:
                 readings.append(us / 58)
         if len(readings) < 2:
@@ -88,10 +100,6 @@ class Car:
 
     def cell(self, direction):
         self.face(direction)
-        remaining = c.CELL_MS
-        while remaining:
-            if self.distance() <= c.STOP_CM:
-                raise RuntimeError("TRAVEL_OBSTRUCTED")
-            step = min(c.STEP_MS, remaining)
-            self.drive(1, 1, step)
-            remaining -= step
+        if self.distance() <= c.STOP_CM:
+            raise RuntimeError("TRAVEL_OBSTRUCTED")
+        self.drive(1, 1, c.CELL_MS, monitor=True)
