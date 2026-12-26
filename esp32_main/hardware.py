@@ -44,6 +44,7 @@ class Car:
 
     def drive(self, left, right, ms, monitor=False):
         percent = c.TURN_PERCENT if left * right < 0 else c.SPEED_PERCENT
+        print("DRIVE", left, right, percent, ms)
         duty = percent * 65535 // 100
         try:
             self.left.set(left, duty)
@@ -52,6 +53,7 @@ class Car:
             while monitor and ms - ticks_diff(ticks_ms(), start) > 90:
                 pulse = self.ping()
                 if pulse <= c.SCAN_CM * 58:
+                    print("STOP ECHO_US", pulse)
                     # Stop on a close object or a missing echo.
                     return max(0, ms - ticks_diff(ticks_ms(), start))
 
@@ -93,6 +95,7 @@ class Car:
             print("WAIT SONAR_NO_ECHO")
             sleep_ms(500)
             cm = self.sample()
+        print("FRONT_CM", cm)
         return cm
 
     def scan_sides(self):

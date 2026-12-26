@@ -48,6 +48,16 @@ def retrace(car, incoming, remaining):
             sleep_ms(500)
 
 
+def available(dest, visited):
+    # The entrance may be anywhere along the south edge of the maze.
+    x, y = dest
+    if dest in visited or not 0 <= y < c.HEIGHT:
+        return False
+    xs = [pos[0] for pos in visited]
+    xs.append(x)
+    return max(xs) - min(xs) < c.WIDTH
+
+
 def explore(car, camera):
     # Position, incoming direction, actual drive time, checked directions.
     stack = [(c.START, None, 0, set())]
@@ -65,6 +75,7 @@ def explore(car, camera):
 
         heading = car.heading
         order = [heading, (heading + 1) % 4, (heading - 1) % 4, (heading + 2) % 4]
+        unknown = set()
         if heading not in checked and confirmed_close(car):
             right, left = car.scan_sides()
             if (left or 0) > (right or 0):
@@ -76,18 +87,26 @@ def explore(car, camera):
                 checked.add(heading)
                 if carrying:
                     continue
+                for side, cm in ((heading + 1, right), (heading - 1, left)):
+                    if cm is None:
+                        unknown.add(side % 4)
+                    elif cm <= c.SCAN_CM:
+                        checked.add(side % 4)
 
         for direction in order:
             if direction in checked:
                 continue
             dx, dy = VECTORS[direction]
             dest = (x + dx, y + dy)
-            if direction != heading:
-                car.face(direction)
-                break
-            if dest in visited or not (0 <= dest[0] < c.WIDTH and 0 <= dest[1] < c.HEIGHT):
+            if not available(dest, visited):
                 checked.add(direction)
                 continue
+            if direction in unknown:
+                continue
+            if direction != heading:
+                print("TURN", heading, direction)
+                car.face(direction)
+                break
             moved = car.cell(direction)
             if moved:
                 checked.add(direction)
@@ -95,3 +114,8 @@ def explore(car, camera):
                 stack.append((dest, direction, moved, set()))
                 print("CELL", dest, moved)
             break
+        else:
+            if unknown - checked:
+                # Retry incomplete side readings without driving blind.
+                checked.discard(heading)
+                sleep_ms(500)
