@@ -30,12 +30,20 @@ def pickup(car, camera):
     return carrying
 
 
+def confirmed_close(car):
+    # Keep the wheels stopped and the sensor centered during echo loss.
+    return car.distance() <= c.SCAN_CM and car.distance() <= c.SCAN_CM
+
+
 def retrace(car, incoming, remaining):
     direction = (incoming + 2) % 4
+    scanned = False
     while remaining:
         remaining -= car.cell(direction, remaining)
         if remaining:
-            car.scan_sides()
+            if not scanned and confirmed_close(car):
+                car.scan_sides()
+                scanned = True
             print("WAIT RETURN_BLOCKED", remaining)
             sleep_ms(500)
 
@@ -56,21 +64,13 @@ def explore(car, camera):
             continue
 
         heading = car.heading
-        front = car.sample()
         order = [heading, (heading + 1) % 4, (heading - 1) % 4, (heading + 2) % 4]
-        if (front is None or front <= c.SCAN_CM) and heading not in checked:
+        if heading not in checked and confirmed_close(car):
             right, left = car.scan_sides()
             if (left or 0) > (right or 0):
                 order[1], order[2] = order[2], order[1]
-            front = car.sample()
-            if front is None:
-                if max(right or 0, left or 0) <= c.SCAN_CM:
-                    print("WAIT SONAR_NO_ECHO")
-                    sleep_ms(500)
-                    continue
-                # Recheck the side with the chassis facing it before driving.
-                checked.add(heading)
-            elif front <= c.SCAN_CM:
+            front = car.distance()
+            if front <= c.SCAN_CM:
                 print("OBSTACLE", front)
                 carrying = pickup(car, camera)
                 checked.add(heading)

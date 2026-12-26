@@ -119,7 +119,7 @@ class Car:
                 after = self.sample()
                 if after is not None and abs(before - after) < 1.5:
                     print("POSSIBLE_STALL")
-                    self.scan_sides()
+                    # A steady range alone cannot confirm a wheel stall.
                 return duration
             remaining = unused
         return duration
