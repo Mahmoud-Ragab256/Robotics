@@ -67,6 +67,8 @@ class Car:
         sign = -1 if turns == 3 else 1
         for _ in range(min(turns, 4 - turns)):
             self.drive(sign, -sign, c.TURN_MS)
+        if turns:
+            sleep_ms(200)
         self.heading = direction
 
     def ping(self):
@@ -93,21 +95,33 @@ class Car:
 
     def distance(self):
         cm = self.sample()
+        misses = 0
         while cm is None:
             self.stop()
-            print("WAIT SONAR_UNCERTAIN")
+            misses += 1
+            print("WAIT SONAR_UNCERTAIN", misses)
+            if misses == 3 or misses % 10 == 0:
+                self.scan_sides()
             sleep_ms(500)
             cm = self.sample()
         print("FRONT_CM", cm)
         return cm
 
+    def side_distance(self, angle):
+        self.pan.angle(angle)
+        first = self.sample()
+        second = self.sample()
+        if first is None or second is None:
+            return None
+        if (first <= c.SCAN_CM) != (second <= c.SCAN_CM):
+            return None
+        return min(first, second)
+
     def scan_sides(self):
         self.stop()
         try:
-            self.pan.angle(c.PAN_RIGHT)
-            right = self.sample()
-            self.pan.angle(c.PAN_LEFT)
-            left = self.sample()
+            right = self.side_distance(c.PAN_RIGHT)
+            left = self.side_distance(c.PAN_LEFT)
             print("SIDES right/left", right, left)
             return right, left
         finally:
@@ -121,6 +135,7 @@ class Car:
             if before <= c.SCAN_CM:
                 return duration - remaining
             remaining = self.drive(1, 1, remaining, monitor=True)
+            sleep_ms(200)
             if remaining:
                 # Recheck with motors off. A dropout must not create a new cell.
                 before = self.distance()

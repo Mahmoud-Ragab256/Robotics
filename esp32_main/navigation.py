@@ -5,28 +5,26 @@ VECTORS = ((0, 1), (1, 0), (0, -1), (-1, 0))
 
 
 def pickup(car, camera):
+    steps = 0
     carrying = False
     try:
         result = camera.check()
-    except RuntimeError as error:
-        print("CAMERA UNAVAILABLE", error)
-        return False
-    if result == b"OFFCENTER":
-        raise RuntimeError("TARGET_OUTSIDE_GRIP_AXIS")
-    if result == b"MATCH":
-        steps = 0
-        while car.distance() > c.GRIP_CM:
+        if result == b"OFFCENTER":
+            print("SKIP OFFCENTER")
+        while result == b"MATCH":
+            if car.distance() <= c.GRIP_CM:
+                car.grip.angle(c.HOLD_ANGLE)
+                carrying = True
+                break
             if (steps + 1) * c.STEP_MS > c.CELL_MS:
-                break  # distant marker; approach through ordinary grid travel
+                break
             car.drive(1, 1, c.STEP_MS)
             steps += 1
-            if camera.check() != b"MATCH":
-                raise RuntimeError("TARGET_LOST")
-        else:
-            car.grip.angle(c.HOLD_ANGLE)
-            carrying = True
-        for _ in range(steps):
-            car.drive(-1, -1, c.STEP_MS)
+            result = camera.check()
+    except RuntimeError as error:
+        print("CAMERA UNAVAILABLE", error)
+    for _ in range(steps):
+        car.drive(-1, -1, c.STEP_MS)
     return carrying
 
 
@@ -74,48 +72,58 @@ def explore(car, camera):
             continue
 
         heading = car.heading
-        order = [heading, (heading + 1) % 4, (heading - 1) % 4, (heading + 2) % 4]
-        unknown = set()
-        if heading not in checked and confirmed_close(car):
-            right, left = car.scan_sides()
-            if (left or 0) > (right or 0):
-                order[1], order[2] = order[2], order[1]
-            front = car.distance()
-            if front <= c.SCAN_CM:
-                print("OBSTACLE", front)
-                carrying = pickup(car, camera)
-                checked.add(heading)
-                if carrying:
-                    continue
-                for side, cm in ((heading + 1, right), (heading - 1, left)):
-                    if cm is None:
-                        unknown.add(side % 4)
-                    elif cm <= c.SCAN_CM:
-                        checked.add(side % 4)
-
-        for direction in order:
-            if direction in checked:
-                continue
+        options = {}
+        for direction in range(4):
             dx, dy = VECTORS[direction]
             dest = (x + dx, y + dy)
-            if not available(dest, visited):
+            if direction not in checked and available(dest, visited):
+                options[direction] = dest
+            else:
                 checked.add(direction)
-                continue
-            if direction in unknown:
-                continue
-            if direction != heading:
-                print("TURN", heading, direction)
-                car.face(direction)
-                break
-            moved = car.cell(direction)
+        if not options:
+            continue
+
+        if heading in options and not confirmed_close(car):
+            moved = car.cell(heading)
             if moved:
-                checked.add(direction)
+                checked.add(heading)
+                dest = options[heading]
                 visited.add(dest)
-                stack.append((dest, direction, moved, set()))
+                stack.append((dest, heading, moved, set()))
                 print("CELL", dest, moved)
-            break
-        else:
-            if unknown - checked:
-                # Retry incomplete side readings without driving blind.
-                checked.discard(heading)
-                sleep_ms(500)
+            continue
+
+        # Never infer that an unvisited side is open from the map alone.
+        right, left = car.scan_sides()
+        if heading in options:
+            if not confirmed_close(car):
+                continue
+            print("OBSTACLE")
+            carrying = pickup(car, camera)
+            if carrying or not confirmed_close(car):
+                continue
+            checked.add(heading)
+
+        best = None
+        clearance = c.SCAN_CM
+        uncertain = False
+        for turn, cm in ((1, right), (-1, left)):
+            direction = (heading + turn) % 4
+            if direction not in options:
+                continue
+            if cm is None:
+                uncertain = True
+            elif cm <= c.SCAN_CM:
+                checked.add(direction)
+            elif cm > clearance:
+                best, clearance = direction, cm
+
+        if best is not None:
+            print("TURN", heading, best, clearance)
+            car.face(best)
+        elif uncertain:
+            print("WAIT SIDE_ECHO")
+            sleep_ms(500)
+        elif (heading + 2) % 4 in options:
+            # Rear is outside the servo arc. Inspect it before driving.
+            car.face((heading + 2) % 4)
