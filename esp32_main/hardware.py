@@ -22,6 +22,7 @@ class Servo:
 
     def angle(self, degrees):
         pulse_us = 1000 + degrees * 1000 // 180
+        self.degrees = degrees
         self.pwm.duty_u16(pulse_us * 65535 // 20000)
         sleep_ms(350)
 
@@ -46,12 +47,14 @@ class Car:
         percent = c.TURN_PERCENT if left * right < 0 else c.SPEED_PERCENT
         print("DRIVE", left, right, percent, ms)
         duty = percent * 65535 // 100
+        trace = []
         try:
             self.left.set(left, duty)
             self.right.set(right, duty)
             start = ticks_ms()
             while monitor and ms - ticks_diff(ticks_ms(), start) > 90:
                 pulse = self.ping()
+                trace.append((ticks_ms(), pulse))
                 if pulse <= c.SCAN_CM * 58 or pulse > 400 * 58:
                     # Stop on a close object or a missing echo.
                     return max(0, ms - ticks_diff(ticks_ms(), start))
@@ -59,6 +62,8 @@ class Car:
             sleep_ms(max(0, ms - ticks_diff(ticks_ms(), start)))
         finally:
             self.stop()
+            for stamp, pulse in trace:
+                self.report_echo(stamp, pulse, "MOVE")
         sleep_ms(80)
         return 0
 
@@ -78,20 +83,33 @@ class Car:
         self.trig.off()
         return time_pulse_us(self.echo, 1, 25000)
 
+    def report_echo(self, stamp, us, phase):
+        if us <= 0:
+            state = "NO_RISE" if us == -2 else "NO_END"
+        elif us > 400 * 58:
+            state = "RANGE"
+        else:
+            state = "NEAR" if us <= c.SCAN_CM * 58 else "CLEAR"
+        print("SONAR", stamp, self.pan.degrees, phase, us, state)
+
     def sample(self):
         # Require three of five echoes on the same side of the stop limit.
         readings = []
         close = 0
         for _ in range(5):
             us = self.ping()
+            self.report_echo(ticks_ms(), us, "RAW")
             if 0 < us <= 400 * 58:
                 readings.append(us)
                 if us <= c.SCAN_CM * 58:
                     close += 1
         if max(close, len(readings) - close) < 3:
+            print("SONAR", ticks_ms(), self.pan.degrees, "FILTER", 0, "UNCERTAIN")
             return None
         readings.sort()
-        return readings[(len(readings) - 1) // 2] / 58
+        median = readings[(len(readings) - 1) // 2]
+        self.report_echo(ticks_ms(), median, "FILTER")
+        return median / 58
 
     def distance(self):
         cm = self.sample()
