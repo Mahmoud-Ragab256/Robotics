@@ -61,12 +61,17 @@ def explore(car, camera):
     stack = [(c.START, None, 0, set())]
     visited = {c.START}
     carrying = False
+    skipped_unknown = False
     while stack:
         (x, y), incoming, elapsed, checked = stack[-1]
         if carrying or len(checked) == 4:
             if incoming is None:
                 car.face(c.START_HEADING)
-                return "TARGET_RETURNED" if carrying else "MAZE_BLOCKED_OR_EXHAUSTED"
+                if carrying:
+                    return "TARGET_RETURNED"
+                if skipped_unknown:
+                    return "EXPLORATION_INCOMPLETE_SIDE_ECHO"
+                return "MAZE_BLOCKED_OR_EXHAUSTED"
             retrace(car, incoming, elapsed)
             stack.pop()
             continue
@@ -121,9 +126,26 @@ def explore(car, camera):
         if best is not None:
             print("TURN", heading, best, clearance)
             car.face(best)
-        elif uncertain:
-            print("WAIT SIDE_ECHO")
-            sleep_ms(500)
         elif (heading + 2) % 4 in options:
             # Rear is outside the servo arc. Inspect it before driving.
             car.face((heading + 2) % 4)
+        elif uncertain:
+            # Do not label missing echoes as walls. Recheck the front while
+            # parked, then take the known return route if one exists.
+            car.stop()
+            print("WAIT SIDE_ECHO")
+            for _ in range(6 if incoming is not None else 20):
+                sleep_ms(250)
+                cm = car.sample()
+                if heading in options and cm is not None and cm > c.SCAN_CM:
+                    checked.discard(heading)
+                    break
+            else:
+                if incoming is not None:
+                    print("RETURN SIDE_ECHO_UNRESOLVED")
+                    skipped_unknown = True
+                    retrace(car, incoming, elapsed)
+                    stack.pop()
+                elif heading in options:
+                    # No route back at the entrance. Space out further scans.
+                    checked.discard(heading)

@@ -119,8 +119,6 @@ class Car:
             self.stop()
             misses += 1
             print("WAIT SONAR_UNCERTAIN", misses)
-            if misses == 3 or misses % 10 == 0:
-                self.scan_sides()
             sleep_ms(500)
             cm = self.sample()
         print("FRONT_CM", cm)
@@ -128,13 +126,17 @@ class Car:
 
     def side_distance(self, angle):
         self.pan.angle(angle)
-        first = self.sample()
-        second = self.sample()
-        if first is None or second is None:
-            return None
-        if (first <= c.SCAN_CM) != (second <= c.SCAN_CM):
-            return None
-        return min(first, second)
+        # Let the bracket settle. Retry at this angle without sweeping again.
+        sleep_ms(200)
+        previous = None
+        for _ in range(3):
+            cm = self.sample()
+            if cm is None:
+                continue
+            if previous is not None and (previous <= c.SCAN_CM) == (cm <= c.SCAN_CM):
+                return min(previous, cm)
+            previous = cm
+        return None
 
     def scan_sides(self):
         self.stop()
