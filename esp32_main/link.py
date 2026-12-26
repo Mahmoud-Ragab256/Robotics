@@ -1,6 +1,7 @@
 from machine import UART
 from time import ticks_ms, ticks_diff, sleep_ms
 import config as c
+import sonar_web
 
 
 class CameraLink:
@@ -32,5 +33,6 @@ class CameraLink:
                         raise RuntimeError("CAM " + repr(fields[2]))
                 if len(buf) > 128:
                     buf = b""
+                sonar_web.poll()
                 sleep_ms(10)
         raise RuntimeError("CAM_TIMEOUT")

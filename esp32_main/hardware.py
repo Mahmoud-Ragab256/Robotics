@@ -1,6 +1,7 @@
 from machine import PWM, Pin, time_pulse_us
 from time import sleep_ms, sleep_us, ticks_ms, ticks_diff
 import config as c
+import sonar_web
 
 
 class Motor:
@@ -90,7 +91,7 @@ class Car:
             state = "RANGE"
         else:
             state = "NEAR" if us <= c.SCAN_CM * 58 else "CLEAR"
-        print("SONAR", stamp, self.pan.degrees, phase, us, state)
+        sonar_web.record(stamp, self.pan.degrees, phase, us, state)
 
     def sample(self):
         # Require three of five echoes on the same side of the stop limit.
@@ -104,7 +105,7 @@ class Car:
                 if us <= c.SCAN_CM * 58:
                     close += 1
         if max(close, len(readings) - close) < 3:
-            print("SONAR", ticks_ms(), self.pan.degrees, "FILTER", 0, "UNCERTAIN")
+            sonar_web.record(ticks_ms(), self.pan.degrees, "FILTER", 0, "UNCERTAIN")
             return None
         readings.sort()
         median = readings[(len(readings) - 1) // 2]

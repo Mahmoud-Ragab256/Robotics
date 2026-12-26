@@ -1,0 +1,44 @@
+﻿<!doctype html><html dir=rtl lang=ar><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Maze Robot | Sonar</title>
+<style>body{background:#0d1c2b;color:#e7eff7;font:17px/1.6 'Segoe UI',sans-serif;margin:5vh auto;padding:0 4%;max-width:1050px}small,p{color:#abc3d7}button{font:inherit;background:#61e4bf;color:#092537;border:0;border-radius:10px;padding:8px 18px;cursor:pointer;margin:4px}button+button{background:#c9def3}section{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}article,pre{background:#172e42;border-radius:16px;padding:16px}b{display:block;font:600 clamp(18px,4vw,43px) monospace;color:#61e4bf;direction:ltr;text-align:right;margin:12px 0}pre{direction:ltr;text-align:left;font:15px/1.6 monospace;overflow:auto;height:275px}#status{color:#fbc873}</style>
+<small>ESP32 &nbsp; / &nbsp; HC-SR04</small><h1>متابعة حساس المسافة</h1>
+<button id=save>حفظ CSV</button> <span id=status>غير متصل</span>
+<section></section><p id=stats>في انتظار أول قراءة</p>
+<pre></pre><small>الجانبان يتحدّثان وقت المسح فقط. الزوايا أوامر للسيرفو. اللون الأصفر يعني مسافة ≤ 20 سم أو قراءة غير مؤكدة. القراءات القديمة تبهت بعد ٣ ثوانٍ.</small>
+<script>
+const q=s=>document.querySelector(s),cards={},label={0:'يمين',90:'أمام',180:'شمال'},rows=[],lines=[],msg=q('#status');
+let total=0,invalid=0,last=0,boot="";
+for(let a of [0,90,180]){
+let e=document.createElement('article');e.innerHTML=label[a]+' · '+a+'°<b>—</b><div>لا توجد قراءة</div><small></small>';q('section').append(e);cards[a]=e}
+setInterval(()=>{for(let e of Object.values(cards))if(e.at){let age=(Date.now()-e.at)/1000;e.querySelector('small').textContent='منذ '+age.toFixed(1)+' ث';e.style.opacity=age>3?.6:1}},250)
+function line(s){
+let m=s.match(/^SONAR (\d+) (0|90|180) (RAW|MOVE|FILTER) (-?\d+) (NO_RISE|NO_END|RANGE|NEAR|CLEAR|UNCERTAIN)$/)
+if(m){
+let [,t,a,k,u,r]=m,e=cards[a],ok=['CLEAR','NEAR'].includes(r),v=ok?(u/58).toFixed(1):'';
+if(k!='FILTER'){total++;if(!ok)invalid++}
+e.at=Date.now();let b=e.querySelector('b');b.textContent=ok?v+' cm':'—';b.style.color=r=='CLEAR'?'#61e4bf':'#fbc873';
+e.querySelector('div').textContent=({RAW:'خام',MOVE:'حركة',FILTER:'مفلترة'})[k]+' · '+({NEAR:'قريب',CLEAR:'مفتوح',NO_RISE:'لا توجد نبضة',NO_END:'نبضة غير مكتملة',UNCERTAIN:'غير مؤكدة',RANGE:'خارج المدى'})[r];
+rows.push([new Date().toISOString(),t,a,k,u,v,r].join(','));if(rows.length>100000)rows.splice(0,1000);
+q('#stats').textContent='النبضات المقاسة '+total+'   •   غير الصالحة '+invalid+'   •   السجل يحتفظ بآخر ١٠٠ ألف سطر كحد أقصى';
+s+='  '+v+(ok?' cm':'')}
+lines.push(s);if(lines.length>100)lines.shift();let log=q('pre');log.textContent=lines.join('\n');log.scrollTop=log.scrollHeight}
+async function poll(){
+ const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),6000)
+ try{
+  const res=await fetch('/data?after='+last+'&boot='+boot,{cache:'no-store',signal:ctl.signal})
+  if(!res.ok)throw Error()
+  const [header,...events]=(await res.text()).trim().split('\n')
+  const [id,n,now]=header.split(' ')
+  if(boot!==id){last=0;boot=id;for(const e of Object.values(cards)){e.at=0;e.querySelector('b').textContent='-';e.querySelector('div').textContent='';e.querySelector('small').textContent=''}}
+  for(const event of events){
+   line(event)
+   const [,stamp,a]=event.split(' ')
+   if(cards[a])cards[a].at=Date.now()-((Number(now)-Number(stamp)+1073741824)%1073741824)
+  }
+  last=Number(n);msg.textContent='متصل • '+id
+ }catch(e){msg.textContent='إعادة الاتصال...'}
+ finally{clearTimeout(timer);setTimeout(poll,400)}
+}
+poll()
+q('#save').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([['received_utc,ticks_ms,angle,phase,echo_us,cm,state',...rows].join('\n')],{type:'text/csv'}));a.download='sonar-'+Date.now()+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+</script></html>
+
