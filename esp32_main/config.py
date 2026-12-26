@@ -5,7 +5,7 @@ START_HEADING = 0  # north = increasing y
 TARGET = "crate"
 BAUD = 115200
 SPEED_PERCENT = 65
-TURN_PERCENT = 40
+TURN_PERCENT = 65
 TURN_MS = 365
 CELL_MS = 700
 STEP_MS = 60  # Pickup approach and retreat
