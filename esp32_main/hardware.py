@@ -52,8 +52,7 @@ class Car:
             start = ticks_ms()
             while monitor and ms - ticks_diff(ticks_ms(), start) > 90:
                 pulse = self.ping()
-                if pulse <= c.SCAN_CM * 58:
-                    print("STOP ECHO_US", pulse)
+                if pulse <= c.SCAN_CM * 58 or pulse > 400 * 58:
                     # Stop on a close object or a missing echo.
                     return max(0, ms - ticks_diff(ticks_ms(), start))
 
@@ -78,21 +77,25 @@ class Car:
         return time_pulse_us(self.echo, 1, 25000)
 
     def sample(self):
+        # Require three of five echoes on the same side of the stop limit.
         readings = []
-        for _ in range(3):
+        close = 0
+        for _ in range(5):
             us = self.ping()
-            if us > 0:
-                readings.append(us / 58)
-        if len(readings) < 2:
+            if 0 < us <= 400 * 58:
+                readings.append(us)
+                if us <= c.SCAN_CM * 58:
+                    close += 1
+        if max(close, len(readings) - close) < 3:
             return None
         readings.sort()
-        return readings[(len(readings) - 1) // 2]
+        return readings[(len(readings) - 1) // 2] / 58
 
     def distance(self):
         cm = self.sample()
         while cm is None:
             self.stop()
-            print("WAIT SONAR_NO_ECHO")
+            print("WAIT SONAR_UNCERTAIN")
             sleep_ms(500)
             cm = self.sample()
         print("FRONT_CM", cm)
@@ -113,16 +116,15 @@ class Car:
     def cell(self, direction, duration=c.CELL_MS):
         self.face(direction)
         remaining = duration
+        before = self.distance()
         while remaining:
-            before = self.sample()
-            if before is None or before <= c.SCAN_CM:
+            if before <= c.SCAN_CM:
                 return duration - remaining
-            unused = self.drive(1, 1, remaining, monitor=True)
-            if unused == 0:
-                after = self.sample()
-                if after is not None and abs(before - after) < 1.5:
-                    print("POSSIBLE_STALL")
-                    # A steady range alone cannot confirm a wheel stall.
-                return duration
-            remaining = unused
+            remaining = self.drive(1, 1, remaining, monitor=True)
+            if remaining:
+                # Recheck with motors off. A dropout must not create a new cell.
+                before = self.distance()
+        after = self.sample()
+        if after is not None and abs(before - after) < 1.5:
+            print("POSSIBLE_STALL")
         return duration
